@@ -1,7 +1,7 @@
 #!/bin/sh
 # Instala/atualiza o watchdog no tablet e o inicia sem precisar reiniciar.
 set -e
-ADB=${ADB:-$HOME/Library/Android/sdk/platform-tools/adb}
+ADB=${ADB:-$(command -v adb || echo "$HOME/Library/Android/sdk/platform-tools/adb")}
 cd "$(dirname "$0")"
 $ADB push isic_watchdog.sh /data/local/tmp/isic_watchdog.sh
 $ADB push 99isic_watchdog /data/local/tmp/99isic_watchdog

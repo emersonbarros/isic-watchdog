@@ -15,6 +15,26 @@ A cada 30 segundos:
 
 Após reiniciar, toca no botão de tela cheia se o app abriu em retrato.
 
+## Horário noturno com sensor de luz
+
+Entre `NIGHT_START` e `NIGHT_END` (padrão 23:00 às 07:00) o watchdog troca a tela sempre ligada pelo sensor de luz ambiente do tablet, lido a cada 5 segundos:
+
+- luz do cômodo acesa (`LUX_ON`, padrão 30 lux, em duas leituras seguidas): acende a tela, tira a tela de bloqueio e abre o app em tela cheia;
+- cômodo escuro por `NIGHT_OFF_DELAY` segundos (padrão 180): fecha o app e apaga a tela;
+- se alguém ligar a tela pelo botão power, o app abre e a tela apaga de novo depois de `NIGHT_OFF_DELAY` segundos no escuro.
+
+As duas leituras seguidas evitam que farol de carro ou relâmpago acendam a tela. No fim do horário noturno a tela acende e o app é reiniciado.
+
+Detalhes do Android 5.1 que o script contorna:
+
+- Com a tela apagada o aparelho suspende a CPU e o `sleep` do loop para de contar. No horário noturno o script segura um wakelock (`/sys/power/wake_lock`), que é solto às 07:00.
+- O Android desliga o sensor de luz quando a tela apaga e o valor lido fica congelado. O script desliga e liga o sensor (`/sys/class/input/input3/enable`) antes de cada leitura com a tela apagada.
+- Depois de apagar a tela pelo botão power, a tela de bloqueio volta ao acender. O script a dispensa com `input keyevent 82`.
+
+Os caminhos do sensor (`LUX_FILE`, `LUX_ENABLE`) são do Galaxy Tab 10.1 (sensor BH1721FVC). Em outro aparelho, procure em `/sys/class/input/*/name` pelo `light_sensor`.
+
+Durante a noite o log registra a luz do cômodo a cada 30 minutos, o que ajuda a escolher o `LUX_ON`. Para ver todas as leituras, inicie o watchdog com `DEBUG=1`.
+
 ## Requisitos
 
 - Tablet Android com root via SuperSU (usa `/su/su.d` para iniciar no boot) e `busybox`.
@@ -47,14 +67,40 @@ Variáveis no topo de `isic_watchdog.sh`:
 - `CHECK_INTERVAL` — intervalo entre checagens (s);
 - `FROZEN_LIMIT` — checagens seguidas com imagem igual antes de reiniciar;
 - `MAX_UPTIME` — reinício preventivo (s);
-- `FULLSCREEN_X` / `FULLSCREEN_Y` — posição do botão de tela cheia, em coordenadas de retrato.
+- `FULLSCREEN_X` / `FULLSCREEN_Y` — posição do botão de tela cheia, em coordenadas de retrato;
+- `NIGHT_START` / `NIGHT_END` — horário noturno, em `HHMM`;
+- `NIGHT_OFF_DELAY` — segundos de cômodo escuro até apagar a tela;
+- `LUX_ON` — luz (lux) a partir da qual o cômodo conta como iluminado.
 
 Depois de editar, rode `./install.sh` de novo.
+
+`NIGHT_START`, `NIGHT_END`, `NIGHT_OFF_DELAY` e `LUX_ON` também podem vir do ambiente, o que facilita testar com uma janela curta:
+
+```sh
+$ADB shell "su -c 'kill \$(cat /data/local/tmp/isic_watchdog/pid)'"
+$ADB shell "su -c '( NIGHT_START=1400 NIGHT_END=1410 NIGHT_OFF_DELAY=15 DEBUG=1 busybox setsid /system/bin/sh /data/local/isic_watchdog.sh </dev/null >/dev/null 2>&1 & ) &'"
+```
+
+## Ajustes recomendados no tablet
+
+O horário noturno depende do relógio. O tzdata do Android 5.1 ainda aplica o horário de verão brasileiro (extinto em 2019), e o relógio fica 1 hora adiantado entre outubro e fevereiro. Use um fuso sem horário de verão com a mesma hora e desligue o fuso automático:
+
+```sh
+$ADB shell "su -c 'service call alarm 3 s16 America/Recife'"
+$ADB shell settings put global auto_time_zone 0
+```
+
+Brilho automático, um pouco mais escuro que o padrão (o ajuste vai de -1 a 1):
+
+```sh
+$ADB shell settings put system screen_brightness_mode 1
+$ADB shell settings put system screen_auto_brightness_adj -0.4
+```
 
 ## Comandos úteis
 
 ```sh
-ADB=~/Library/Android/sdk/platform-tools/adb
+ADB=adb   # ou ~/Library/Android/sdk/platform-tools/adb
 
 # log
 $ADB shell "su -c 'cat /data/local/tmp/isic_watchdog/watchdog.log'"
@@ -67,3 +113,5 @@ $ADB shell "su -c 'kill \$(cat /data/local/tmp/isic_watchdog/pid)'"
 
 - Se o app travar mostrando um spinner animado (imagem muda), não é detectado como congelado; só o reinício preventivo resolve.
 - A posição do botão de tela cheia é fixa e pode mudar com atualizações do app.
+- O wakelock do horário noturno mantém a CPU acordada; a economia vem da tela e do app parados.
+- Se a luz da rua deixar o cômodo acima de `LUX_ON` à noite, a tela não apaga. Ajuste o `LUX_ON` pelo log.
