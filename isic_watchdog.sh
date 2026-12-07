@@ -7,7 +7,7 @@
 #    o relogio do OSD da camera muda a cada segundo, entao imagem igual = travado)
 #  - reinicia o app a cada MAX_UPTIME segundos por precaucao
 # Entre NIGHT_START e NIGHT_END (horario noturno) o sensor de luz manda:
-#  - luz do comodo acesa: acende a tela e abre o app
+#  - qualquer luz no comodo (>= LUX_ON): acende a tela, com brilho fixo, e abre o app
 #  - comodo escuro por NIGHT_OFF_DELAY segundos: fecha o app e apaga a tela
 
 PKG=com.intelbras.isiclite
@@ -21,10 +21,12 @@ FULLSCREEN_Y=705
 # Nesse periodo o sensor de luz manda: luz do comodo acesa = tela acesa com as
 # cameras; comodo escuro por NIGHT_OFF_DELAY s = tela apagada.
 NIGHT_START=${NIGHT_START:-2300}
-NIGHT_END=${NIGHT_END:-0700}
+NIGHT_END=${NIGHT_END:-0500}
 NIGHT_CHECK=5           # intervalo de checagem a noite (s)
 NIGHT_OFF_DELAY=${NIGHT_OFF_DELAY:-180}     # comodo escuro por esse tempo = apaga a tela
-LUX_ON=${LUX_ON:-30}    # a partir disso (lux) considera a luz do comodo acesa
+LUX_ON=${LUX_ON:-3}     # a partir disso (lux) acende a tela (qualquer luz fraca)
+LUX_OFF=${LUX_OFF:-1}   # abaixo disso (lux) considera o comodo escuro
+NIGHT_BRIGHTNESS=${NIGHT_BRIGHTNESS:-120}   # brilho fixo (0-255) a noite; o automatico fica escuro demais
 LUX_FILE=/sys/devices/virtual/lightsensor/switch_cmd/lightsensor_file_illuminance
 LUX_ENABLE=/sys/class/input/input3/enable
 WAKELOCK=isic_watchdog
@@ -94,16 +96,21 @@ wakelock_on()  { echo $WAKELOCK > /sys/power/wake_lock 2>/dev/null; }
 wakelock_off() { echo $WAKELOCK > /sys/power/wake_unlock 2>/dev/null; }
 
 lux() {
-    # com a tela apagada o Android desliga o sensor e o valor congela;
-    # desligar/ligar de novo forca uma leitura nova
-    if ! screen_on; then
-        echo 0 > $LUX_ENABLE
-        echo 1 > $LUX_ENABLE
-        sleep 1
-    fi
+    # o Android desliga o sensor com a tela apagada ou com o brilho manual
+    # (usado a noite), e o valor congela; desligar/ligar forca uma leitura nova
+    echo 0 > $LUX_ENABLE
+    echo 1 > $LUX_ENABLE
+    sleep 1
     L=$(cat $LUX_FILE 2>/dev/null)
     echo ${L:-0}
 }
+
+# a noite o brilho automatico, com pouca luz, deixa a tela escura demais
+brightness_night() {
+    settings put system screen_brightness_mode 0
+    settings put system screen_brightness $NIGHT_BRIGHTNESS
+}
+brightness_day() { settings put system screen_brightness_mode 1; }
 
 screen_off() {
     log "$1"
@@ -124,6 +131,7 @@ STARTED=$(date +%s)
 FROZEN=0
 LAST_HASH=""
 app_focused || start_app "app nao estava aberto"
+is_night || brightness_day
 
 while true; do
     sleep $INTERVAL
@@ -136,6 +144,7 @@ while true; do
             DARK_FOR=0
             BRIGHT_N=0
             wakelock_on
+            brightness_night
             log "inicio do horario noturno (luz $L lux)"
         fi
         # registra a luz a cada 30 min, para ajustar LUX_ON se precisar
@@ -148,7 +157,7 @@ while true; do
         if [ "$L" -ge $LUX_ON ]; then BRIGHT_N=$((BRIGHT_N + 1)); else BRIGHT_N=0; fi
 
         if screen_on; then
-            if [ "$L" -ge $LUX_ON ]; then
+            if [ "$L" -ge $LUX_OFF ]; then
                 DARK_FOR=0
             else
                 DARK_FOR=$((DARK_FOR + NIGHT_CHECK))
@@ -178,6 +187,7 @@ while true; do
         log "fim do horario noturno"
         wake_screen
         wakelock_off
+        brightness_day
         start_app "fim do horario noturno"
         continue
     fi

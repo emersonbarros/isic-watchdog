@@ -17,18 +17,18 @@ Após reiniciar, toca no botão de tela cheia se o app abriu em retrato.
 
 ## Horário noturno com sensor de luz
 
-Entre `NIGHT_START` e `NIGHT_END` (padrão 23:00 às 07:00) o watchdog troca a tela sempre ligada pelo sensor de luz ambiente do tablet, lido a cada 5 segundos:
+Entre `NIGHT_START` e `NIGHT_END` (padrão 23:00 às 05:00) o watchdog troca a tela sempre ligada pelo sensor de luz ambiente do tablet, lido a cada 5 segundos:
 
-- luz do cômodo acesa (`LUX_ON`, padrão 30 lux, em duas leituras seguidas): acende a tela, tira a tela de bloqueio e abre o app em tela cheia;
-- cômodo escuro por `NIGHT_OFF_DELAY` segundos (padrão 180): fecha o app e apaga a tela;
+- qualquer luz no cômodo (`LUX_ON`, padrão 3 lux, em duas leituras seguidas): acende a tela, tira a tela de bloqueio e abre o app em tela cheia;
+- cômodo escuro (abaixo de `LUX_OFF`, padrão 1 lux) por `NIGHT_OFF_DELAY` segundos (padrão 180): fecha o app e apaga a tela;
 - se alguém ligar a tela pelo botão power, o app abre e a tela apaga de novo depois de `NIGHT_OFF_DELAY` segundos no escuro.
 
-As duas leituras seguidas evitam que farol de carro ou relâmpago acendam a tela. No fim do horário noturno a tela acende e o app é reiniciado.
+As duas leituras seguidas evitam que farol de carro ou relâmpago acendam a tela. À noite o brilho fica fixo em `NIGHT_BRIGHTNESS` (padrão 120, de 0 a 255), porque o brilho automático, com pouca luz, deixa a tela escura demais. No fim do horário noturno o brilho automático volta, a tela acende e o app é reiniciado.
 
 Detalhes do Android 5.1 que o script contorna:
 
-- Com a tela apagada o aparelho suspende a CPU e o `sleep` do loop para de contar. No horário noturno o script segura um wakelock (`/sys/power/wake_lock`), que é solto às 07:00.
-- O Android desliga o sensor de luz quando a tela apaga e o valor lido fica congelado. O script desliga e liga o sensor (`/sys/class/input/input3/enable`) antes de cada leitura com a tela apagada.
+- Com a tela apagada o aparelho suspende a CPU e o `sleep` do loop para de contar. No horário noturno o script segura um wakelock (`/sys/power/wake_lock`), que é solto no fim do horário noturno.
+- O Android desliga o sensor de luz quando a tela apaga ou o brilho está no manual, e o valor lido fica congelado. O script desliga e liga o sensor (`/sys/class/input/input3/enable`) antes de cada leitura.
 - Depois de apagar a tela pelo botão power, a tela de bloqueio volta ao acender. O script a dispensa com `input keyevent 82`.
 
 Os caminhos do sensor (`LUX_FILE`, `LUX_ENABLE`) são do Galaxy Tab 10.1 (sensor BH1721FVC). Em outro aparelho, procure em `/sys/class/input/*/name` pelo `light_sensor`.
@@ -70,11 +70,13 @@ Variáveis no topo de `isic_watchdog.sh`:
 - `FULLSCREEN_X` / `FULLSCREEN_Y` — posição do botão de tela cheia, em coordenadas de retrato;
 - `NIGHT_START` / `NIGHT_END` — horário noturno, em `HHMM`;
 - `NIGHT_OFF_DELAY` — segundos de cômodo escuro até apagar a tela;
-- `LUX_ON` — luz (lux) a partir da qual o cômodo conta como iluminado.
+- `LUX_ON` — luz (lux) a partir da qual a tela acende;
+- `LUX_OFF` — luz (lux) abaixo da qual o cômodo conta como escuro;
+- `NIGHT_BRIGHTNESS` — brilho fixo da tela no horário noturno (0 a 255).
 
 Depois de editar, rode `./install.sh` de novo.
 
-`NIGHT_START`, `NIGHT_END`, `NIGHT_OFF_DELAY` e `LUX_ON` também podem vir do ambiente, o que facilita testar com uma janela curta:
+`NIGHT_START`, `NIGHT_END`, `NIGHT_OFF_DELAY`, `LUX_ON`, `LUX_OFF` e `NIGHT_BRIGHTNESS` também podem vir do ambiente, o que facilita testar com uma janela curta:
 
 ```sh
 $ADB shell "su -c 'kill \$(cat /data/local/tmp/isic_watchdog/pid)'"
@@ -114,4 +116,5 @@ $ADB shell "su -c 'kill \$(cat /data/local/tmp/isic_watchdog/pid)'"
 - Se o app travar mostrando um spinner animado (imagem muda), não é detectado como congelado; só o reinício preventivo resolve.
 - A posição do botão de tela cheia é fixa e pode mudar com atualizações do app.
 - O wakelock do horário noturno mantém a CPU acordada; a economia vem da tela e do app parados.
-- Se a luz da rua deixar o cômodo acima de `LUX_ON` à noite, a tela não apaga. Ajuste o `LUX_ON` pelo log.
+- Se a luz da rua deixar o cômodo em `LUX_OFF` ou mais à noite, a tela não apaga. Ajuste `LUX_ON` e `LUX_OFF` pelo log.
+- Luz fraca ou de outro cômodo pode não chegar ao sensor, que lê 0 lux. O botão power continua abrindo as câmeras.
